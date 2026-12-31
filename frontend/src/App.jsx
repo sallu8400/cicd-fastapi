@@ -39,7 +39,7 @@ export default function App() {
     <main className="container">
       {/* This comes from Jenkins (branch + build number), so you can see which deploy is live */}
       <div className="env-banner env-production">Version {version}</div>
-      <h1>Jewellery Shop</h1>
+      <h1>Jewellery Shop Jenkins</h1>
 
       <form onSubmit={addProduct}>
         <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} required />
