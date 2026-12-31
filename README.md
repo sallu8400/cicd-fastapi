@@ -160,53 +160,58 @@ If you use the Hostinger firewall, allow TCP ports 22, 8090 and 8091. **Do not o
 
 ## Step 4: Start Jenkins on the VPS
 
+Jenkins sets itself up from files. This is called **Configuration as Code**:
+
+| File | Job |
+|---|---|
+| `jenkins/plugins.txt` | Which plugins to install |
+| `jenkins/casc.yaml` | Creates the admin user, the two database passwords and the `shop` pipeline |
+| `jenkins/.env` (only on the VPS) | The real passwords. Never in Git. |
+
+If your GitHub user is different, change the repo URL in `jenkins/casc.yaml` first.
+
 ```bash
+cd /opt
 git clone https://github.com/YOUR_USER/cicd-fastapi.git
 cd cicd-fastapi/jenkins
-docker compose up -d --build
-docker compose exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
 ```
 
-If the last command says "No such file", wait one minute and try again. Copy the password.
+Create `.env` **one time only**. Use a free port (`ss -tlnp` shows the used ones):
 
-If port 8080 is busy, start it with `JENKINS_PORT=8085 docker compose up -d --build`, and use 8085 below too.
+```bash
+cat > .env <<EOF
+JENKINS_PORT=8095
+ADMIN_PASSWORD=$(openssl rand -hex 16)
+STAGING_DB_PASSWORD=$(openssl rand -hex 24)
+PRODUCTION_DB_PASSWORD=$(openssl rand -hex 24)
+EOF
+chmod 600 .env
+docker compose up -d --build
+```
 
-Jenkins can control the whole VPS, so it is not open to the internet. Open it through an **SSH tunnel**. Run this on your PC in a new terminal, and keep it open:
+Do not create new database passwords later. Postgres keeps the first one, so the API could not connect.
+
+## Step 5: Watch the builds
+
+Jenkins finds `dev` and `main` and builds both. After that, it checks GitHub every 2 minutes.
+
+```bash
+# read the log of build 1 of dev (Ctrl + C stops watching, not the build)
+docker compose exec jenkins tail -n +1 -f /var/jenkins_home/jobs/shop/branches/dev/builds/1/log
+```
+
+- Staging: `http://YOUR_VPS_IP:8091` shows **Version dev-1** (or a higher number)
+- Production: `http://YOUR_VPS_IP:8090` shows **Version main-1** (or a higher number)
+
+## Step 6: Open the Jenkins page (optional)
+
+Jenkins can control the whole VPS, so it is not open to the internet. From a PC where SSH is allowed, use an SSH tunnel and keep the window open:
 
 ```powershell
-ssh -L 9000:127.0.0.1:8080 root@YOUR_VPS_IP
+ssh -L 9000:127.0.0.1:8095 root@YOUR_VPS_IP
 ```
 
-Now http://localhost:9000 on your PC shows the Jenkins on your VPS.
-
-1. Paste the password.
-2. Choose **Install suggested plugins**.
-3. Create your admin user with a strong password.
-
-## Step 5: Give Jenkins the database passwords
-
-**Manage Jenkins → Credentials → System → Global credentials → Add Credentials**. Do this twice:
-
-| Kind | Secret | ID (must match exactly) |
-|---|---|---|
-| Secret text | a strong password | `staging-db-password` |
-| Secret text | a different strong password | `production-db-password` |
-
-Why here? Because a password in Git can be read by everyone who can see the repo.
-
-Save these passwords somewhere safe. Postgres reads the password only when it creates the database the first time. If you change it later in Jenkins only, the API cannot connect.
-
-## Step 6: Create the pipeline job
-
-1. **New Item** → name `shop` → **Multibranch Pipeline** → OK
-2. **Branch Sources → Add source → Git** → Project Repository: `https://github.com/YOUR_USER/cicd-fastapi.git`
-3. **Scan Multibranch Pipeline Triggers** → tick **Periodically if not otherwise run** → **2 minutes**
-4. **Save**
-
-Jenkins finds `dev` and `main`, reads the `Jenkinsfile` in each, and starts both builds. The first build is slow because it downloads everything.
-
-- Staging: `http://YOUR_VPS_IP:8091` shows **Version dev-1**
-- Production: `http://YOUR_VPS_IP:8090` shows **Version main-1**
+Open http://localhost:9000. User: `admin`. Password: `grep ADMIN jenkins/.env` on the VPS.
 
 ---
 
@@ -244,8 +249,8 @@ Tests pass, but the new version is not healthy. Read the log: `DEPLOY FAILED`, t
 |---|---|
 | Red build | Click the build → **Console Output** → read the first error, not the last |
 | Page does not open | On the VPS: `docker ps`. Then check the Hostinger firewall. |
-| `password authentication failed` | The Jenkins password is different from the first one (see Step 5) |
-| `Could not find credentials entry` | The credential ID has a spelling mistake |
+| `password authentication failed` | The password in `jenkins/.env` is different from the first one (see Step 4) |
+| `Could not find credentials entry` | The id in `casc.yaml` and `Jenkinsfile` must be the same |
 | `port is already allocated` | Another app uses the port. Change `WEB_PORT` in `Jenkinsfile`. |
 | API logs | `docker logs shop-staging-api-1` or `docker logs shop-prod-api-1` |
 | Disk is getting full | `docker system df`, then `docker builder prune` (deletes only build cache) |
