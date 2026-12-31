@@ -21,12 +21,14 @@ pipeline {
 
     stages {
         stage('Test') { // CI
+            // cacheonly = run the tests but save no image. dev and main can build at the same
+            // time, and two builds must not save an image with the same name.
             parallel {
                 stage('API') {
-                    steps { sh 'docker build --progress=plain --target test -t shop-api:test api' }
+                    steps { sh 'docker build --progress=plain --target test --output type=cacheonly api' }
                 }
                 stage('Frontend') {
-                    steps { sh 'docker build --progress=plain --target test -t shop-web:test frontend' }
+                    steps { sh 'docker build --progress=plain --target test --output type=cacheonly frontend' }
                 }
             }
         }
