@@ -1,0 +1,2 @@
+# Keep Linux line endings (LF), or .sh files break on the VPS.
+* text=auto eol=lf

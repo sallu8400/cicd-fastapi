@@ -1,0 +1,18 @@
+# On the VPS:  cd jenkins && docker compose up -d --build
+name: jenkins
+
+services:
+  jenkins:
+    build: .
+    # Access to docker.sock is as powerful as root on the VPS. So we do not open Jenkins
+    # to the internet: 127.0.0.1 = only from inside the VPS. You open it with an SSH tunnel.
+    user: root
+    ports:
+      - "127.0.0.1:${JENKINS_PORT:-8080}:8080"
+    volumes:
+      - jenkins_home:/var/jenkins_home # jobs, users and credentials are saved here
+      - /var/run/docker.sock:/var/run/docker.sock # use the Docker of the VPS
+    restart: unless-stopped
+
+volumes:
+  jenkins_home:

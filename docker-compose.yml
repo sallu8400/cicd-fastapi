@@ -1,0 +1,53 @@
+services:                                # the list of containers
+
+  db:                                    # container 1: database. "db" is also its network name
+    image: postgres:16-alpine            # download ready-made Postgres 16 (alpine = small size)
+    environment:                         # settings given to the container
+      POSTGRES_USER: shop                # create this user the first time
+      POSTGRES_DB: shop                  # create this database the first time
+      POSTGRES_PASSWORD: ${DB_PASSWORD}  # take the value from .env, don't write it here
+    volumes:
+      - pgdata:/var/lib/postgresql/data  # save the data outside the container
+    healthcheck:                         # how Docker knows the database is ready
+      test: ["CMD-SHELL", "pg_isready -U shop -d shop"]   # ask Postgres: "are you ready?"
+      interval: 5s                       # ask every 5 seconds
+      retries: 12                        # 12 failures in a row = "unhealthy"
+    restart: unless-stopped              # start again after a crash or a server reboot
+
+  api:                                   # container 2: FastAPI
+    build:                               # build our own image, don't download one
+      context: ./api                     # use the code in this folder
+      target: production                 # use the "production" part of api/Dockerfile
+    image: shop-api:${IMAGE_TAG:-local}  # image name:version. No IMAGE_TAG? Use "local"
+    environment:
+      DB_HOST: db                        # the database address = the service name above
+      DB_PASSWORD: ${DB_PASSWORD}        # same password as Postgres
+      APP_VERSION: ${IMAGE_TAG:-local}   # the version shown on the page
+    depends_on:
+      db:
+        condition: service_healthy       # start the API only when the database is ready
+    healthcheck:                         # call our own /api/health URL
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 5s
+      retries: 6
+      start_period: 15s                  # failures in the first 15 seconds don't count
+    restart: unless-stopped
+
+  web:                                   # container 3: nginx + React
+    build:
+      context: ./frontend
+      target: production
+    image: shop-web:${IMAGE_TAG:-local}
+    ports:
+      - "${WEB_PORT:-8090}:80"           # your PC's port 8090 -> the container's port 80
+    depends_on:
+      api:
+        condition: service_healthy       # start only when the API is ready
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/api/health"]
+      interval: 5s
+      retries: 6
+    restart: unless-stopped
+
+volumes:
+  pgdata:                                # create the storage used by db
